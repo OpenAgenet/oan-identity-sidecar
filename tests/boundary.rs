@@ -461,6 +461,20 @@ fn response_signing_is_opt_in_and_round_trips_from_config() {
 }
 
 #[test]
+fn vp_policy_defaults_disabled_and_requires_local_identity_when_enabled() {
+    let source = include_str!("../examples/config.json");
+    let mut config: oan_identity_sidecar::config::Config = serde_json::from_str(source).unwrap();
+    assert_eq!(
+        config.vp_mode,
+        oan_identity_sidecar::config::VpMode::Disabled
+    );
+    config.vp_mode = oan_identity_sidecar::config::VpMode::Required;
+    assert!(config.validate().is_err());
+    config.vp_identity_ref = Some("local-verifier".into());
+    assert!(config.validate().is_ok());
+}
+
+#[test]
 fn serving_preflight_requires_host_configuration_without_demo_metadata() {
     let mut config: Config = serde_json::from_str(include_str!("../examples/config.json")).unwrap();
     config.ingress_bind = Some("127.0.0.1:47891".into());

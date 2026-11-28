@@ -8,6 +8,7 @@ pub mod headers;
 pub mod outbound;
 pub mod runtime_connector;
 pub mod server;
+pub mod vp;
 
 use runtime_connector::RuntimeVerifier;
 use serde_json::{json, Value};

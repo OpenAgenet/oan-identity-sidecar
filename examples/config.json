@@ -3,5 +3,6 @@
   "backendUrl": "http://127.0.0.1:8080",
   "runtimeEndpoint": "pipe:\\\\.\\pipe\\oan-identity-runtime",
   "runtimeOwnerPid": 1,
-  "runtimeOwnerUid": 0
+  "runtimeOwnerUid": 0,
+  "vpMode": "disabled"
 }

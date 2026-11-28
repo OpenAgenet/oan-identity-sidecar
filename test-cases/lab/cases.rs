@@ -38,6 +38,11 @@ fn sc_01_all_five_registered_dids_map_to_their_real_loopback_backend() {
             runtime_owner_uid: Some(0),
             runtime_owner_pid: None,
             response_signing: false,
+            vp_mode: Default::default(),
+            vp_profile: "oan-vp-v1".into(),
+            vp_max_presentation_bytes: 192 * 1024,
+            vp_runtime_timeout_ms: 5_000,
+            vp_identity_ref: None,
         };
         config.validate().unwrap();
         let mut bad = config.clone();

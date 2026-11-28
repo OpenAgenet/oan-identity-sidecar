@@ -24,7 +24,9 @@ use tokio::time::{timeout, Duration};
 const READ_TIMEOUT: Duration = Duration::from_secs(15);
 const BACKEND_TIMEOUT: Duration = Duration::from_secs(30);
 
-const MAX_REQUEST: usize = 256 * 1024;
+const MAX_REQUEST_HEADERS: usize = 320 * 1024;
+const MAX_REQUEST_BODY: usize = 256 * 1024;
+const MAX_RESPONSE: usize = 1024 * 1024;
 
 pub async fn serve(config: Config) -> Result<(), String> {
     config.validate_serving().map_err(|e| e.to_string())?;
@@ -97,12 +99,15 @@ async fn handle(
             return Err("ingress_connection_closed".into());
         }
         bytes.extend_from_slice(&chunk[..n]);
-        if bytes.len() > MAX_REQUEST {
-            return write_error(&mut socket, 413, "request_too_large").await;
-        }
         if let Some(pos) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
             header_end = pos + 4;
+            if header_end > MAX_REQUEST_HEADERS {
+                return write_error(&mut socket, 413, "request_too_large").await;
+            }
             break;
+        }
+        if bytes.len() > MAX_REQUEST_HEADERS {
+            return write_error(&mut socket, 413, "request_too_large").await;
         }
     }
     let head = String::from_utf8(bytes[..header_end].to_vec()).map_err(|_| "invalid_http")?;
@@ -141,7 +146,7 @@ async fn handle(
         },
         None => 0,
     };
-    if length > MAX_REQUEST || header_end + length > MAX_REQUEST {
+    if length > MAX_REQUEST_BODY || header_end + length > MAX_REQUEST_HEADERS + MAX_REQUEST_BODY {
         return write_error(&mut socket, 413, "request_too_large").await;
     }
     while bytes.len() < header_end + length {
@@ -246,6 +251,34 @@ async fn handle(
         principal.subject_did(),
         principal.request_id()
     );
+    // VP is evaluated only after the containing identity envelope has been
+    // authenticated, and always before constructing or sending a backend
+    // request. Thus every VP failure leaves backend side effects at zero.
+    let vp = crate::vp::enforce(
+        &runtime,
+        crate::vp::VpBoundaryInput {
+            mode: config.vp_mode,
+            profile: &config.vp_profile,
+            max_presentation_bytes: config.vp_max_presentation_bytes,
+            timeout_ms: config.vp_runtime_timeout_ms,
+            identity_ref: config.vp_identity_ref.as_deref(),
+            expected_caller_id: &caller,
+            expected_tenant_id: config.tenant_id.as_deref(),
+            resource_did: &config.resource_did,
+            holder_did: principal.subject_did(),
+            method,
+            target,
+            content_type: headers.get("content-type").map(String::as_str),
+            payload_digest: &payload_digest,
+            envelope: &envelope,
+        },
+    )
+    .await
+    .map_err(|error| {
+        // Never log the presentation, challenge, proof or credential body.
+        eprintln!("runtime VP verification failed: {error}");
+        "vp_verification_failed"
+    })?;
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(BACKEND_TIMEOUT)
@@ -274,6 +307,14 @@ async fn handle(
         .header("x-oan-sidecar-token", backend_token)
         .header("x-oan-verified-principal", principal.subject_did())
         .header("x-oan-request-id", principal.request_id());
+    req = match &vp {
+        crate::vp::VpBoundaryResult::Disabled => req,
+        crate::vp::VpBoundaryResult::NotPresent => req.header("x-oan-vp-status", "not-present"),
+        crate::vp::VpBoundaryResult::Verified(verified) => req
+            .header("x-oan-vp-status", "verified")
+            .header("x-oan-vp-holder", &verified.holder)
+            .header("x-oan-vp-receipt-id", &verified.receipt_id),
+    };
     // Once the request has been verified, split the ingress socket. Do not
     // treat an EOF on the read half before the backend responds as a client
     // disconnect: HTTP clients such as urllib may half-close their upload
@@ -287,6 +328,10 @@ async fn handle(
     let mut response = None;
     let mut last_error = None;
     for attempt in 0..100 {
+        if !vp.authorization_current() {
+            let _ = write_error(&mut client_writer, 401, "vp_authorization_expired").await;
+            return Ok(());
+        }
         match req
             .try_clone()
             .ok_or("backend_request_clone_failed")?
@@ -350,7 +395,7 @@ async fn handle(
         }
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|_| "response_read_failed")?;
-            if bytes.len() + chunk.len() > MAX_REQUEST * 4 {
+            if bytes.len() + chunk.len() > MAX_RESPONSE {
                 return Err("response_too_large".into());
             }
             bytes.extend_from_slice(&chunk);

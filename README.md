@@ -100,6 +100,27 @@ opening ports, starting business processes or cleaning existing deployments.
 Runtime reachability, private-backend isolation or end-to-end authentication.
 Validate those in the actual deployment before enabling a protected route.
 
+## Verifiable Presentation enforcement
+
+`vpMode` defaults to `disabled`, which performs no VP IPC and no Registrar,
+Root or Trust Indexer query. Set it to `optional` or `required` only together
+with a trusted local `vpIdentityRef`. The optional mode distinguishes an absent
+VP as `not-present`; a supplied but invalid VP is never silently downgraded.
+The required mode fails closed on absence, Runtime timeout/disconnection,
+unsupported capability, malformed output, stale governance, or any request
+binding mismatch. `vpProfile`, `vpMaxPresentationBytes` and
+`vpRuntimeTimeoutMs` are bounded configuration fields.
+
+The VP is carried only at `message.payload.vp` inside the already signed OAN
+identity envelope as `{ presentationRequestId, presentation }`. The Sidecar
+first verifies that envelope, then asks Runtime to verify the VP and live OAN
+trust state, and only then creates the backend request. It strips all external
+`x-oan-*` identity and receipt headers and forwards only the verified status,
+holder and opaque receipt identifier; the complete VP and VCs are never sent
+as backend headers or written to normal logs. Presentation Request creation
+must use the same HTTP request binding convention: method, target, optional
+content type, business payload digest and target resource DID.
+
 The operator owns trust pins, tenants, routing, TLS termination, service
 management and backend isolation. No scenario graph, demo run identifier, fixed
 port, SSH account, worker UID or demo launcher is required. Keep business ACLs
