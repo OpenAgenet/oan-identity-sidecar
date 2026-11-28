@@ -29,6 +29,8 @@ struct IpcPresentationRequest {
     version: String,
     operation: String,
     bearer: String,
+    expected_caller_id: String,
+    expected_tenant_id: Option<String>,
     frame: Value,
 }
 
@@ -321,6 +323,8 @@ impl<T: RuntimeIpcTransport> AuthenticatedRuntimeConnector<T> {
             version: IPC_VERSION.into(),
             operation: "presentation".into(),
             bearer: self.bearer.clone(),
+            expected_caller_id: self.caller_id.clone(),
+            expected_tenant_id: self.tenant_id.clone(),
             frame,
         };
         let bytes = serde_json::to_vec(&request).map_err(|_| "ipc_schema_invalid")?;
