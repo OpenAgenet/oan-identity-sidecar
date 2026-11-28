@@ -6,6 +6,7 @@
 pub mod config;
 pub mod headers;
 pub mod outbound;
+pub mod outbound_vp;
 pub mod runtime_connector;
 pub mod server;
 pub mod vp;
