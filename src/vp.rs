@@ -1,7 +1,7 @@
 // Copyright (c) 2026 OpenAgenet contributors
-
-//! VP extraction and fail-closed boundary enforcement. Cryptographic and
-//! credential verification remains exclusively in Identity Runtime.
+//
+// Initial author: JINLIANG XU
+// Email: jlxufly@gmail.com
 
 use crate::{
     config::VpMode,

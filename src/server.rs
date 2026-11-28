@@ -251,9 +251,6 @@ async fn handle(
         principal.subject_did(),
         principal.request_id()
     );
-    // VP is evaluated only after the containing identity envelope has been
-    // authenticated, and always before constructing or sending a backend
-    // request. Thus every VP failure leaves backend side effects at zero.
     let vp = crate::vp::enforce(
         &runtime,
         crate::vp::VpBoundaryInput {
@@ -275,7 +272,6 @@ async fn handle(
     )
     .await
     .map_err(|error| {
-        // Never log the presentation, challenge, proof or credential body.
         eprintln!("runtime VP verification failed: {error}");
         "vp_verification_failed"
     })?;

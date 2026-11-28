@@ -47,8 +47,6 @@ pub struct Config {
     pub runtime_owner_pid: Option<u32>,
     #[serde(default)]
     pub response_signing: bool,
-    /// VP is opt-in. The omitted value preserves the pre-VP request path and
-    /// performs no presentation IPC or trust-state network request.
     #[serde(default)]
     pub vp_mode: VpMode,
     #[serde(default = "default_vp_profile")]
@@ -57,8 +55,6 @@ pub struct Config {
     pub vp_max_presentation_bytes: usize,
     #[serde(default = "default_vp_runtime_timeout_ms")]
     pub vp_runtime_timeout_ms: u64,
-    /// Runtime-local catalog reference for the verifier identity. This is
-    /// trusted deployment configuration, never accepted from the HTTP caller.
     #[serde(default)]
     pub vp_identity_ref: Option<String>,
 }

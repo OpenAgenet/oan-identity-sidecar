@@ -316,9 +316,6 @@ impl<T: RuntimeIpcTransport> AuthenticatedRuntimeConnector<T> {
         Ok(response.signed)
     }
 
-    /// Dispatch a versioned VP operation over the already authenticated local
-    /// transport. The boundary validates outer caller/tenant ownership here;
-    /// operation-specific result binding is validated by `vp` before proxying.
     pub async fn presentation(&self, frame: Value, timeout_ms: u64) -> Result<Value, String> {
         let request = IpcPresentationRequest {
             version: IPC_VERSION.into(),
