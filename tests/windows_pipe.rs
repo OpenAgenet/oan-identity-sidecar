@@ -159,7 +159,7 @@ fn presentation_envelope(request_binding_digest: &str) -> serde_json::Value {
         "presentation":{
             "holder":"did:oan:fixture",
             "presentationContext":{
-                "profile":"oan-vp-v1",
+                "profile":"oan-vp",
                 "verifier":"did:oan:fixture-resource",
                 "sessionId":"session-cross-language",
                 "operation":"POST /invoke",
@@ -174,7 +174,7 @@ fn presentation_envelope(request_binding_digest: &str) -> serde_json::Value {
 fn vp_input<'a>(envelope: &'a serde_json::Value, payload_digest: &'a str) -> VpBoundaryInput<'a> {
     VpBoundaryInput {
         mode: VpMode::Required,
-        profile: "oan-vp-v1",
+        profile: "oan-vp",
         max_presentation_bytes: 192 * 1024,
         timeout_ms: 5_000,
         identity_ref: Some("fixture-resource"),

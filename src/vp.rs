@@ -9,6 +9,9 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+
+const PRESENTATION_CONTRACT_DIGEST: &str =
+    "sha256:5d45167e897017f4c1f24bc7d200783bcd705045ef278197422b317acf68b24f";
 use sha2::Digest;
 
 #[derive(Debug, Deserialize)]
@@ -176,6 +179,10 @@ fn validate_capability(
     if value.get("schemaVersion").and_then(Value::as_str) != Some("1")
         || value.get("requestId").and_then(Value::as_str) != Some(request_id)
         || value.get("decision").and_then(Value::as_str) != Some("allow")
+        || value
+            .pointer("/result/contractDigest")
+            .and_then(Value::as_str)
+            != Some(PRESENTATION_CONTRACT_DIGEST)
         || !value
             .pointer("/result/profiles")
             .and_then(Value::as_array)
@@ -222,6 +229,8 @@ fn parse_verified_response(
         .and_then(Value::as_str)
         .ok_or("vp_result_malformed")?;
     let valid = result.get("schemaVersion").and_then(Value::as_str) == Some("1")
+        && result.get("contractDigest").and_then(Value::as_str)
+            == Some(PRESENTATION_CONTRACT_DIGEST)
         && result.get("decision").and_then(Value::as_str) == Some("allow")
         && result.get("receiptId").and_then(Value::as_str) == Some(receipt)
         && result.get("requestId").and_then(Value::as_str) == Some(presentation_request_id)
@@ -420,7 +429,7 @@ mod tests {
             let request_id = inner["requestId"].as_str().unwrap();
             let presentation = if inner["operation"] == "presentation.capabilities" {
                 json!({"schemaVersion":"1","requestId":request_id,"decision":"allow","result":{
-                    "schemaVersion":"1","profiles":["oan-vp-v1"],"cryptosuites":["oan-eddsa-jcs-2026"],
+                    "schemaVersion":"1","contractDigest":"sha256:5d45167e897017f4c1f24bc7d200783bcd705045ef278197422b317acf68b24f","profiles":["oan-vp"],"cryptosuites":["eddsa-jcs-2022"],
                     "maxPresentationBytes":196608,"operations":["presentation.verify"]}})
             } else {
                 let supplied = &inner["input"]["presentation"];
@@ -434,7 +443,7 @@ mod tests {
                     "did:oan:TEST:resource",
                 );
                 json!({"schemaVersion":"1","requestId":request_id,"decision":"allow","receiptId":"receipt-1","result":{
-                    "schemaVersion":"1","decision":"allow","receiptId":"receipt-1","requestId":"presentation-request-1",
+                    "schemaVersion":"1","contractDigest":"sha256:5d45167e897017f4c1f24bc7d200783bcd705045ef278197422b317acf68b24f","decision":"allow","receiptId":"receipt-1","requestId":"presentation-request-1",
                     "caller":"sidecar","tenant":"tenant-a","holder":holder,"verifier":"did:oan:TEST:resource","sessionId":context["sessionId"],"operation":context["operation"],
                     "requestBindingDigest":binding,"presentation":{"structure":"valid","holderProof":"valid","requestBinding":"valid","replay":"fresh"},
                     "credentials":[{"type":"ExampleCredential","issuer":"did:oan:TEST:issuer","subject":holder,
@@ -447,13 +456,13 @@ mod tests {
     }
     fn envelope() -> Value {
         json!({"message":{"payload":{"vp":{"presentationRequestId":"presentation-request-1","presentation":{
-            "holder":"did:oan:TEST:holder","presentationContext":{"profile":"oan-vp-v1","sessionId":"session-1","operation":"tool.run","protocol":"mcp","purpose":"invoke"}
+            "holder":"did:oan:TEST:holder","presentationContext":{"profile":"oan-vp","sessionId":"session-1","operation":"tool.run","protocol":"mcp","purpose":"invoke"}
         }}}}})
     }
     fn input<'a>(envelope: &'a Value, mode: VpMode) -> VpBoundaryInput<'a> {
         VpBoundaryInput {
             mode,
-            profile: "oan-vp-v1",
+            profile: "oan-vp",
             max_presentation_bytes: 4096,
             timeout_ms: 1000,
             identity_ref: Some("resource-local"),
@@ -484,7 +493,7 @@ mod tests {
     fn verified_response() -> Value {
         json!({
             "schemaVersion":"1","requestId":"correlation-1","decision":"allow","receiptId":"receipt-1",
-            "result":{"schemaVersion":"1","decision":"allow","receiptId":"receipt-1","requestId":"presentation-request-1",
+            "result":{"schemaVersion":"1","contractDigest":"sha256:5d45167e897017f4c1f24bc7d200783bcd705045ef278197422b317acf68b24f","decision":"allow","receiptId":"receipt-1","requestId":"presentation-request-1",
                 "caller":"sidecar","tenant":"tenant-a","holder":"did:oan:TEST:holder","verifier":"did:oan:TEST:resource",
                 "sessionId":"session-1","operation":"tool.run","requestBindingDigest":"sha256:binding",
                 "presentation":{"structure":"valid","holderProof":"valid","requestBinding":"valid","replay":"fresh"},
