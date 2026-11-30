@@ -30,7 +30,7 @@ The current G5 implementation supports:
 
 For a Windows cross-language IPC check, build the sibling Runtime with
 `npm --prefix ../oan-identity-runtime run build`, then run
-`cargo test --test windows_pipe -- --include-ignored`. This starts a local
+`cargo test --test windows_pipe`. This starts a local
 Node Runtime test listener and checks callback and response-signing IPC.
 
 stdio proves only a local process boundary. Without a remote challenge and message signatures, the Sidecar must not report successful remote mutual identity verification.
