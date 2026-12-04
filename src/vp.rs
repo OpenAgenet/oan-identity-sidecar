@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 const PRESENTATION_CONTRACT_DIGEST: &str =
-    "sha256:4ff5daca7315651ee433ddad62934a6188d7080b040d0e2317b80015b3e966c7";
+    "sha256:424436c0ad8aa0a5aa0f536e395d5c13a962e82148bad4c76599c4a1b424050b";
 use sha2::Digest;
 
 #[derive(Debug, Deserialize)]
@@ -278,6 +278,15 @@ fn parse_verified_response(
                 || item.get("claimsPolicy").and_then(Value::as_str) != Some("satisfied")
                 || item.get("issuer").and_then(Value::as_str).is_none()
                 || item.get("subject").and_then(Value::as_str).is_none()
+                || !matches!(
+                    item.get("cryptosuite").and_then(Value::as_str),
+                    Some("eddsa-jcs-2022" | "oan-sm2-sm3-jcs-2026" | "mldsa44-jcs-2024")
+                )
+                || !item
+                    .get("issuer")
+                    .and_then(Value::as_str)
+                    .zip(item.get("verificationMethod").and_then(Value::as_str))
+                    .is_some_and(|(issuer, method)| method.starts_with(&format!("{issuer}#")))
         })
     {
         return Err("vp_credential_invalid".into());
@@ -429,7 +438,7 @@ mod tests {
             let request_id = inner["requestId"].as_str().unwrap();
             let presentation = if inner["operation"] == "presentation.capabilities" {
                 json!({"schemaVersion":"1","requestId":request_id,"decision":"allow","result":{
-                    "schemaVersion":"1","contractDigest":"sha256:4ff5daca7315651ee433ddad62934a6188d7080b040d0e2317b80015b3e966c7","profiles":["oan-vp"],"cryptosuites":["eddsa-jcs-2022"],
+                    "schemaVersion":"1","contractDigest":"sha256:424436c0ad8aa0a5aa0f536e395d5c13a962e82148bad4c76599c4a1b424050b","profiles":["oan-vp"],"cryptosuites":["eddsa-jcs-2022","mldsa44-jcs-2024"],
                     "maxPresentationBytes":196608,"operations":["presentation.verify"]}})
             } else {
                 let supplied = &inner["input"]["presentation"];
@@ -443,10 +452,11 @@ mod tests {
                     "did:oan:TEST:resource",
                 );
                 json!({"schemaVersion":"1","requestId":request_id,"decision":"allow","receiptId":"receipt-1","result":{
-                    "schemaVersion":"1","contractDigest":"sha256:4ff5daca7315651ee433ddad62934a6188d7080b040d0e2317b80015b3e966c7","decision":"allow","receiptId":"receipt-1","requestId":"presentation-request-1",
+                    "schemaVersion":"1","contractDigest":"sha256:424436c0ad8aa0a5aa0f536e395d5c13a962e82148bad4c76599c4a1b424050b","decision":"allow","receiptId":"receipt-1","requestId":"presentation-request-1","cryptosuite":"mldsa44-jcs-2024",
                     "caller":"sidecar","tenant":"tenant-a","holder":holder,"verifier":"did:oan:TEST:resource","sessionId":context["sessionId"],"operation":context["operation"],
                     "requestBindingDigest":binding,"presentation":{"structure":"valid","holderProof":"valid","requestBinding":"valid","replay":"fresh"},
                     "credentials":[{"type":"ExampleCredential","issuer":"did:oan:TEST:issuer","subject":holder,
+                        "cryptosuite":"eddsa-jcs-2022","verificationMethod":"did:oan:TEST:issuer#key-1",
                         "signature":"valid","status":"active","issuerAuthorization":"valid","claimsPolicy":"satisfied"}],
                     "governance":{"state":"active","freshness":if self.stale {"stale"} else {"current"}},
                     "effectiveClaims":{"subjectDid":holder,"credentialTypes":["ExampleCredential"]},"expiresAt":"2099-11-28T09:00:00Z"}})
@@ -493,11 +503,12 @@ mod tests {
     fn verified_response() -> Value {
         json!({
             "schemaVersion":"1","requestId":"correlation-1","decision":"allow","receiptId":"receipt-1",
-            "result":{"schemaVersion":"1","contractDigest":"sha256:4ff5daca7315651ee433ddad62934a6188d7080b040d0e2317b80015b3e966c7","decision":"allow","receiptId":"receipt-1","requestId":"presentation-request-1",
+            "result":{"schemaVersion":"1","contractDigest":"sha256:424436c0ad8aa0a5aa0f536e395d5c13a962e82148bad4c76599c4a1b424050b","decision":"allow","receiptId":"receipt-1","requestId":"presentation-request-1",
                 "caller":"sidecar","tenant":"tenant-a","holder":"did:oan:TEST:holder","verifier":"did:oan:TEST:resource",
                 "sessionId":"session-1","operation":"tool.run","requestBindingDigest":"sha256:binding",
                 "presentation":{"structure":"valid","holderProof":"valid","requestBinding":"valid","replay":"fresh"},
                 "credentials":[{"type":"ExampleCredential","issuer":"did:oan:TEST:issuer","subject":"did:oan:TEST:holder",
+                    "cryptosuite":"eddsa-jcs-2022","verificationMethod":"did:oan:TEST:issuer#key-1",
                     "signature":"valid","status":"active","issuerAuthorization":"valid","claimsPolicy":"satisfied"}],
                 "governance":{"state":"active","freshness":"current"},
                 "effectiveClaims":{"subjectDid":"did:oan:TEST:holder","credentialTypes":["ExampleCredential"]},
@@ -662,6 +673,11 @@ mod tests {
             ("/result/presentation/replay", json!("replayed")),
             ("/result/governance/freshness", json!("stale")),
             ("/result/credentials/0/status", json!("revoked")),
+            ("/result/credentials/0/cryptosuite", json!("unknown-suite")),
+            (
+                "/result/credentials/0/verificationMethod",
+                json!("did:oan:TEST:attacker#key-1"),
+            ),
             (
                 "/result/effectiveClaims/subjectDid",
                 json!("did:oan:TEST:other-holder"),
