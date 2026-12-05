@@ -6,132 +6,139 @@ Email: jlxufly@gmail.com
 
 # OAN Identity Sidecar
 
-A local OAN identity boundary component deployed beside existing agents or services. It provides request signing, response verification, and verified-principal injection for MCP, HTTP, and other services that cannot embed the Identity Runtime directly.
+[English](README.md) | [简体中文](README.zh-CN.md)
 
-`oan-identity-sidecar` does not maintain a separate identity system and does not duplicate OAN registration, Discovery, DID hashing, or signing logic. It calls `oan-identity-runtime` through protected local IPC or loopback interfaces.
+`oan-identity-sidecar` is a workload-local OpenAgenet (OAN) identity boundary.
+It is deployed beside an existing agent, MCP server, or HTTP service and adds
+request signing, peer verification, VP enforcement, and verified-principal
+delivery without requiring the workload to embed Identity Runtime APIs.
 
-## Scope
+Sidecar is optimized for one protected workload. It gives that workload a
+stable local ingress and egress boundary while Identity Runtime retains the
+keys, credentials, policy, challenge state, and audit records. Existing service
+code can keep its native request and response model and consume a small verified
+principal rather than processing DID Documents or complete presentations.
 
-The current G5 implementation supports:
+The component separates process-local trust from remote identity. A loopback
+connection or stdio child process proves only local reachability; OAN mutual
+verification still requires signed messages, peer evidence, audience and
+request binding, and a Runtime decision. Backend credentials additionally stop
+local callers from bypassing the protected entry point.
 
-- submitting structured signing intents for outbound requests, with identity selection and signing performed by the Runtime;
-- verifying inbound OAN envelopes, audience, time windows, nonces, digests, and signatures;
-- verifying responses, streaming events, and tool results;
-- injecting a read-only `VerifiedPrincipal` into the backend;
-- removing or rejecting client-supplied forged identity headers;
-- a loopback protected HTTP ingress for MCP, ordinary HTTP and A2A-compatible request bodies;
-- versioned Unix-socket Runtime IPC with bearer, caller, tenant, request digest and callback binding;
-- Windows named-pipe Runtime IPC (`pipe:\\\\.\\pipe\\<name>`) with the same verified message contract;
-- Windows pipe connection pinned to the configured Runtime process ID (`runtimeOwnerPid`), in addition to Runtime bearer and caller binding;
-- owner-only Unix-socket ACL and optional expected owner UID checks before every IPC connection;
-- Runtime-mediated outbound signing, with method/target/body/request binding and redirect disabled;
-- bounded chunked response forwarding with client-disconnect detection and backend timeout;
-- backend credential injection so direct fixture access fails closed.
+Sidecar is appropriate for one agent container, one MCP server, one A2A service,
+or one legacy HTTP application. Deployments that need shared multi-tenant
+routing can use Identity Gateway, while applications that can embed Runtime
+directly may not need either external component.
 
-For a Windows cross-language IPC check, build the sibling Runtime with
-`npm --prefix ../oan-identity-runtime run build`, then run
-`cargo test --test windows_pipe`. This starts a local
-Node Runtime test listener and checks callback and response-signing IPC.
+The Sidecar delegates identity state, keys, credentials, policy, and
+cryptographic decisions to `oan-identity-runtime` through authenticated local
+IPC.
 
-stdio proves only a local process boundary. Without a remote challenge and message signatures, the Sidecar must not report successful remote mutual identity verification.
+## Current Capabilities
 
-## Boundary
+- protected HTTP ingress for HTTP, MCP, and A2A-compatible request bodies
+- authenticated Runtime IPC over Unix sockets and Windows named pipes
+- owner and process binding for local IPC connections
+- inbound envelope, audience, time, nonce, digest, and signature verification
+- Runtime-mediated outbound signing and response verification
+- verified-principal injection with forged identity-header removal
+- per-service VP policy: `disabled`, `optional`, or `required`
+- holder-side Presentation Request verification and VP creation
+- verifier-side VC/VP and live trust-state checks
+- Ed25519, SM2, and ML-DSA-44 VP boundary support
+- bounded streaming, disconnect handling, and terminal SSE proofs
+- backend credential injection and direct-backend rejection
+- offline configuration and serving-preflight checks
 
-The Sidecar handles protocol boundaries, request correlation, and verification context. The Runtime handles identity catalogs, keys, policy, sessions, and audit. The Sidecar never handles long-term private keys, does not expose arbitrary `sign(bytes)`, and does not replace a resource business identity with its controller identity.
+The inbound path validates the external identity envelope, strips forged OAN
+headers, enforces the configured VP mode, and asks Runtime to verify holder,
+verifier, request, credential, status, and trust bindings. Only after an allow
+decision does Sidecar create the backend request and attach bounded
+`VerifiedPrincipal` fields plus an opaque receipt identifier.
 
-It can run on a user- or enterprise-controlled host, container, or private network. OAN does not host user private keys or provide a centralized signing service by default.
+The outbound path turns the backend's structured operation into a controlled
+Runtime signing intent. When VP is required, Runtime first verifies the remote
+Presentation Request, selects the local identity and complete credentials,
+creates the presentation, and binds it to the exact method, target, content
+type, body digest, peer, session, and operation.
 
-## Integration
+Request and response proofs cover actual protocol objects rather than a parallel
+demo envelope. The adapters preserve MCP and A2A correlation, HTTP method and
+target, duplicate-header behavior where required, cancellation, and bounded
+streaming semantics. Terminal SSE proof verification prevents provisional data
+from being reported as final trusted output.
+
+The local deployment boundary includes Runtime bearer authentication, caller
+and tenant binding, Unix-socket ownership or Windows Runtime process pinning,
+backend credentials, reserved-header removal, body limits, deadlines, and
+redacted diagnostics. These controls protect against both remote forgery and
+same-host bypass within the assumptions of the selected operating environment.
+
+VP remains opt-in per deployment. Disabled mode preserves the established
+signed-envelope path, optional mode allows absence but rejects invalid supplied
+material, and required mode blocks before backend execution on any missing,
+stale, malformed, mismatched, or unsupported presentation result.
+
+## Integration Model
 
 ```text
 Agent / MCP Server / HTTP Service
-              │
-              ▼
+              |
+              v
       OAN Identity Sidecar
-              │ protected IPC
-              ▼
+              |
+              | authenticated local IPC
+              v
       OAN Identity Runtime
-              │
-              ▼
-    signed request / verified principal
 ```
 
-## Development status
+Use the Sidecar when one workload needs an external protected boundary. An
+application that can embed Runtime directly does not need the Sidecar.
 
-A buildable G5 boundary implementation is present. The lab supplies Ubuntu-only cross-process A2A/MCP adapters that exercise protected ingress, Runtime IPC, callback binding, response streaming, cancellation and direct-backend rejection. Protected cross-host A2A-to-MCP composition has also been exercised by the end-to-end demos. OS peer-credential guarantees and additional host/protocol profiles must be assessed separately; a successful reference topology is not universal protocol coverage. Detailed design, development planning, and framework reviews are maintained separately in `oan-design-docs`. Source code uses English by default.
+## VP Enforcement
+
+`vpMode` defaults to `disabled`. When set to `optional` or `required`, the
+Sidecar verifies the signed request envelope before passing its VP material to
+Runtime. Runtime checks the holder, verifier, request binding, embedded
+credentials, credential status, and current trust evidence.
+
+Required mode fails closed before backend dispatch. Optional mode distinguishes
+an absent VP from an invalid VP; a supplied invalid presentation is always
+rejected. The backend receives only bounded verified-principal fields and an
+opaque receipt identifier, not the complete VP or embedded credentials.
+
+For outbound calls, the Sidecar asks Runtime to verify the Presentation Request
+and create a VP with the configured Ed25519, SM2, or ML-DSA-44 identity.
+
+## Configuration and Run
+
+Start from [`examples/config.json`](examples/config.json):
+
+```powershell
+cargo run -- capabilities
+cargo run -- check-config examples/config.json
+cargo run -- check-serving-config examples/config.json
+cargo run -- serve examples/config.json
+```
+
+`check-config` validates structure. `check-serving-config` checks ingress,
+Runtime IPC, caller identity, and backend credentials without opening a
+listener.
+
+## Build and Test
+
+The repository expects a sibling checkout of `oan-protocol-common`.
+
+```powershell
+cargo fmt --all --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all-targets
+```
+
+See [`test-cases/README.md`](test-cases/README.md) for component integration
+cases. Cross-host reference compositions live in
+`oan-identity-stack-testbed` and `oan-agent-e2e-demos`.
 
 ## License
 
-This repository is licensed under `Apache-2.0` to support OAN ecosystem adoption.
-
-
-Community Skill identity verification does not require this component. It uses the local Runtime/SDK workflow to exchange public challenge messages. This component retains its protocol/network enforcement role; its presence alone does not implement mutual authentication. Dedicated Hermes/OpenClaw plugins are not prerequisites for their compatible Skill-based path.
-
-## Integration test cases
-
-See [test-cases/README.md](test-cases/README.md) for the lab-based scenario matrix, executable cases, run commands and explicit blocked end-to-end gates. Test identities are reused from `oan-identity-stack-testbed`; no identity keys are copied into this repository.
-
-## Native protocol integration boundary
-
-The protected HTTP reference has been exercised in a Windows-to-Ubuntu
-A2A-to-MCP two-hop deployment with real Runtime IPC. This component forwards
-native protocol bodies and asks Runtime to verify/sign; it does not own resource
-keys, registration workflows or business handlers. Configure private backends
-with a distinct credential and bind native task/session ownership to the
-Runtime-verified peer DID. Public ingress deployment and additional protocols
-retain their own acceptance requirements.
-
-Signed SSE responses are forwarded incrementally with an OAN terminal proof.
-Protocol clients can install Runtime `createVerifiedHttpFetch` to validate and
-remove that proof without modifying their SDK. Interrupted streams never receive
-a second HTTP response or an automatic business retry.
-
-## Independent adoption and preflight
-
-Use this component only when an external protected boundary is needed. L0
-registration/discovery and independent Skill-based mutual verification do not
-require it. Embedded Runtime adapters are an alternative; a full Runtime +
-Sidecar + Gateway deployment is not mandatory.
-
-`oan-identity-sidecar check-serving-config <path>` checks the local serving prerequisites
-(ingress, authenticated Runtime IPC, caller and backend credential), without
-opening ports, starting business processes or cleaning existing deployments.
-`check-config` remains the structural configuration check. Neither check proves
-Runtime reachability, private-backend isolation or end-to-end authentication.
-Validate those in the actual deployment before enabling a protected route.
-
-## Verifiable Presentation enforcement
-
-`vpMode` defaults to `disabled`, which performs no VP IPC and no Registrar,
-Root or Trust Indexer query. Set it to `optional` or `required` only together
-with a trusted local `vpIdentityRef`. The optional mode distinguishes an absent
-VP as `not-present`; a supplied but invalid VP is never silently downgraded.
-The required mode fails closed on absence, Runtime timeout/disconnection,
-unsupported capability, malformed output, stale governance, or any request
-binding mismatch. `vpProfile`, `vpMaxPresentationBytes` and
-`vpRuntimeTimeoutMs` are bounded configuration fields.
-
-The VP is carried only at `message.payload.vp` inside the already signed OAN
-identity envelope as `{ presentationRequestId, presentation }`. The Sidecar
-first verifies that envelope, then asks Runtime to verify the VP and live OAN
-trust state, and only then creates the backend request. It strips all external
-`x-oan-*` identity and receipt headers and forwards only the verified status,
-holder and opaque receipt identifier; the complete VP and VCs are never sent
-as backend headers or written to normal logs. Presentation Request creation
-must use the same HTTP request binding convention: method, target, optional
-content type, business payload digest and target resource DID.
-
-The operator owns trust pins, tenants, routing, TLS termination, service
-management and backend isolation. No scenario graph, demo run identifier, fixed
-port, SSH account, worker UID or demo launcher is required. Keep business ACLs
-and task orchestration in the application. Long-term keys remain in Runtime's
-configured Key Provider. A loopback address alone is not backend isolation:
-restrict backend access and require its independently managed credential.
-
-The tested cross-host reference demonstrates a supported composition, rather
-than requiring every deployment to reproduce that topology. Native protocol
-versions and synchronous/stream/cancel/callback profiles require explicit
-support and verification; HTTP forwarding alone does not promise every native
-operation is protected. The bounded Runtime fetch client releases SSE data only
-after terminal proof verification, even when the proxy forwards provisional
-chunks incrementally.
+This repository is licensed under `Apache-2.0`.
